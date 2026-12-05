@@ -79,6 +79,14 @@ lib_fixups: lib_fixups_user_type = {
 }
 
 blob_fixups: blob_fixups_user_type = {
+    'vendor/bin/init.qcom.post_boot.sh': blob_fixup()
+        .regex_replace(
+            r'(function configure_zram_parameters\(\) \{\n)',
+            r'\1    if [ "$(getprop ro.product.device)" = "pudding" ]; then\n'
+            '        log -t ZRAM -p i "Pudding 由设备专用脚本初始化 zram0"\n'
+            '        return 0\n'
+            '    fi\n\n',
+        ),
     'system_ext/etc/init/qspa_system.rc': blob_fixup()
         .regex_replace(r'\$\{ro\.boot\.vendor\.qspa:-default\}', 'default'),
     (
