@@ -453,10 +453,6 @@ on post-fs-data
     mkdir /data/vendor/thermal 0771 root system
     mkdir /data/vendor/thermal/config 0771 root system
 
-    chmod 0600 /dev/ntsync
-    restorecon /dev/ntsync
-    chown 7100 7100 /dev/ntsync
-
 on early-boot
     # Wait (2 second at most) for 'fs_ready' entry to be created
     wait /sys/kernel/cnss/fs_ready 2
