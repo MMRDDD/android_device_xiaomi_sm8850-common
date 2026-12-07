@@ -61,6 +61,7 @@
 
 #Import rc file
 import /vendor/etc/ueventd.qcom.userdebug.rc
+import /vendor/etc/ueventd.d
 
 
 # Firmware directory Path
