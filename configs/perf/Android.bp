@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+
+python_binary_host {
+    name: "pudding-powerhint-generator",
+    main: "pudding_powerhint.py",
+    srcs: ["pudding_powerhint.py"],
+}
+
+genrule {
+    name: "pudding-powerhint-json",
+    tools: ["pudding-powerhint-generator"],
+    srcs: ["powerhint.json"],
+    out: ["pudding-powerhint.json"],
+    cmd: "$(location pudding-powerhint-generator) $(in) $(out)",
+}
+
+prebuilt_etc {
+    name: "pudding-powerhint",
+    src: ":pudding-powerhint-json",
+    filename: "powerhint.json",
+    vendor: true,
+}
