@@ -43,13 +43,16 @@ def generate(config):
     nodes = {n["Path"]: n for n in config["Nodes"]}
     actions = config["Actions"]
 
-    def add(path, name, default):
+    def add(path, name, default, *, first=False):
         node = dict(Name=name, Path=path, Values=[str(default)], DefaultIndex=0,
                     ResetOnInit=True)
         if path in nodes:
             raise ValueError(f"重复路径 {path}")
         nodes[path] = node
-        config["Nodes"].append(node)
+        if first:
+            config["Nodes"].insert(0, node)
+        else:
+            config["Nodes"].append(node)
 
     def request(hint, path, value, duration=0):
         node = nodes[path]
@@ -64,7 +67,9 @@ def generate(config):
         add(f"{CPU}/cpu{cluster}/core_ctl/enable", f"SchedulingCoreCtl{cluster}", 1)
         for direction in ("up", "down"):
             add(f"{policy}/walt/{direction}_rate_limit_us", f"SchedulingRate{cluster}{direction}", 0)
-    add(f"{CPU}/cpufreq/boost", "SchedulingCpuBoost", 1)
+    # 切换 boost 会让内核按频点表重写 policy 的上下限。libperfmgr 按 Nodes
+    # 顺序写入且缓存已写值，所以必须在提交或撤销频率约束前切换。
+    add(f"{CPU}/cpufreq/boost", "SchedulingCpuBoost", 1, first=True)
     add(f"{CPU}/cpufreq/policy6/walt/hispeed_freq", "SchedulingHispeed6", 2438400)
     add("/dev/cpuset/foreground/cpus", "SchedulingForeground", "0-7")
 
