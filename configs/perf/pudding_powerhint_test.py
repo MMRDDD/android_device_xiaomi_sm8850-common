@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: Apache-2.0
+"""验证生成的请求能与原有 Power HAL 提示共同运行。"""
+
+import json
+import unittest
+from pathlib import Path
+
+from pudding_powerhint import APPS, GAMES, generate
+
+
+class PowerHintTest(unittest.TestCase):
+    def setUp(self):
+        source = Path(__file__).with_name("powerhint.json")
+        self.config = generate(json.loads(source.read_text()))
+        self.nodes = {node["Name"]: node for node in self.config["Nodes"]}
+        self.hints = {}
+        for action in self.config["Actions"]:
+            hint = self.hints.setdefault(action["PowerHint"], {})
+            if "Node" in action:
+                name = action["Node"]
+                self.assertNotIn(name, hint)
+                self.assertIn(action["Value"], self.nodes[name]["Values"])
+                hint[name] = action["Value"]
+
+    def test_references(self):
+        nodes = self.config["Nodes"]
+        self.assertEqual(len(nodes), len(self.nodes))
+        self.assertEqual(len(nodes), len({node["Path"] for node in nodes}))
+        for node in nodes:
+            self.assertEqual(len(set(node["Values"])), len(node["Values"]))
+            self.assertLess(node.get("DefaultIndex", len(node["Values"]) - 1), len(node["Values"]))
+        for action in self.config["Actions"]:
+            if "Type" in action:
+                self.assertIn(action["Value"], self.hints)
+
+    def test_install_priority(self):
+        name = "sysKernelMsmPerformanceParametersCpuMaxFreq"
+        values = self.nodes[name]["Values"]
+        for label, mode in self.hints.items():
+            if not label.startswith("HP_INSTALL_"):
+                continue
+            if "_CAMERA_" not in label:
+                self.assertLess(values.index(self.hints["LAUNCH"][name]), values.index(mode[name]))
+            base = self.hints[label.replace("INSTALL_", "")][name]
+            install = mode[name]
+            self.assertLessEqual(values.index(install), values.index(base))
+            for original, raised in zip(base.split(), install.split(), strict=True):
+                self.assertGreaterEqual(int(raised.split(":")[1]), int(original.split(":")[1]))
+
+    def test_all_transitions(self):
+        for mode in APPS.keys() | GAMES.keys():
+            for state in ("ACTIVE", "IDLE", "GAME"):
+                hint = self.hints[f"HP_{mode}_{state}"]
+                self.assertEqual("0", hint["SchedulingCpuBoost"])
+                self.assertGreaterEqual(int(hint["SchedulingMin6"]), 883200)
+                for core in (0, 6):
+                    cap = hint["sysKernelMsmPerformanceParametersCpuMaxFreq"].split()[core]
+                    self.assertLessEqual(int(hint[f"SchedulingMin{core}"]), int(cap.split(":")[1]))
+                self.assertIn(f"HP_INSTALL_{mode}_{state}", self.hints)
+
+    def test_charging_release(self):
+        for name, enabled, released in [
+            ("SchedulingChargeCurrent", "sched buck 100", "sched buck 0"),
+            ("SchedulingQuickCharge", "sched quick 0", "sched quick 1"),
+        ]:
+            self.assertEqual(enabled, self.hints["SCHED_BYPASS"][name])
+            node = self.nodes[name]
+            self.assertEqual(released, node["Values"][node["DefaultIndex"]])
+            self.assertTrue(node["ResetOnInit"])
+
+    def test_request_lifetime(self):
+        for action in self.config["Actions"]:
+            if "Node" in action and action["PowerHint"].startswith(("HP_", "SCHED_")):
+                expected = 10000 if action["PowerHint"].startswith("HP_INSTALL_") else 0
+                self.assertEqual(expected, action["Duration"])
+                self.assertTrue(self.nodes[action["Node"]]["ResetOnInit"])
+
+    def test_masks_release_current_request(self):
+        for action in self.config["Actions"]:
+            if action.get("Type") == "MaskHint":
+                self.assertIn(dict(action, Type="EndHint"), self.config["Actions"])
+
+
+if __name__ == "__main__":
+    unittest.main()
