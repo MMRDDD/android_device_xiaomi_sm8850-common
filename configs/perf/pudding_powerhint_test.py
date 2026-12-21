@@ -84,8 +84,16 @@ class PowerHintTest(unittest.TestCase):
         for action in self.config["Actions"]:
             if "Node" in action and action["PowerHint"].startswith(("HP_", "SCHED_")):
                 expected = 10000 if action["PowerHint"].startswith("HP_INSTALL_") else 0
+                if action["PowerHint"] == "SCHED_LAUNCH":
+                    expected = 2000
                 self.assertEqual(expected, action["Duration"])
                 self.assertTrue(self.nodes[action["Node"]]["ResetOnInit"])
+
+    def test_filtered_launch_is_independent(self):
+        self.assertEqual(self.hints["LAUNCH"], self.hints["SCHED_LAUNCH"])
+        masks = [action["Value"] for action in self.config["Actions"]
+                 if action["PowerHint"] == "SCHED_BLOCK_LAUNCH" and action["Type"] == "MaskHint"]
+        self.assertEqual(["LAUNCH"], masks)
 
     def test_masks_release_current_request(self):
         for action in self.config["Actions"]:

@@ -79,6 +79,9 @@ def generate(config):
     request("SCHED_BYPASS", f"{CHARGE}/ichg_limit", "sched buck 100")
     request("SCHED_BYPASS", f"{CHARGE}/charge_enable", "sched quick 0")
 
+    # 独立提示复用设备启动参数，服务按前台进程年龄覆盖持续时间。
+    actions.extend([dict(action, PowerHint="SCHED_LAUNCH") for action in actions
+                    if action["PowerHint"] == "LAUNCH"])
     for hint, target in [("SCHED_BLOCK_LAUNCH", "LAUNCH"),
                          ("SCHED_DISABLE_GPU", "EXPENSIVE_RENDERING")]:
         for action in ("MaskHint", "EndHint"):
