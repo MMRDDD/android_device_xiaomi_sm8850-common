@@ -33,6 +33,18 @@ class PowerHintTest(unittest.TestCase):
             if "Type" in action:
                 self.assertIn(action["Value"], self.hints)
 
+    def test_boost_precedes_frequency_limits(self):
+        # 节点循环按 Nodes 的顺序提交请求和释放请求。
+        paths = [node["Path"] for node in self.config["Nodes"]]
+        boost = paths.index("/sys/devices/system/cpu/cpufreq/boost")
+        for path in (
+            "/sys/kernel/msm_performance/parameters/cpu_max_freq",
+            "/sys/kernel/msm_performance/parameters/cpu_min_freq",
+            "/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq",
+            "/sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq",
+        ):
+            self.assertLess(boost, paths.index(path), path)
+
     def test_install_priority(self):
         name = "sysKernelMsmPerformanceParametersCpuMaxFreq"
         values = self.nodes[name]["Values"]
