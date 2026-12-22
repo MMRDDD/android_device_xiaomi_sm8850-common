@@ -15,19 +15,38 @@ class Profile(NamedTuple):
     hispeed: tuple[int, int]
 
 
-APPS = {
+HP_APPS = {
     "POWERSAVE": Profile((691200, 768000), (2112000, 2112000), (883200, 1132800)),
     "BALANCE": Profile((883200, 768000), (2496000, 2880000), (1113600, 1267200)),
     "PERFORMANCE": Profile((1113600, 1132800), (2496000, 3129600), (1113600, 1382400)),
     "FAST": Profile((1113600, 1382400), (2899200, 3648000), (1555200, 1747200)),
 }
-GAMES = {
+HP_GAMES = {
     "POWERSAVE": Profile((537600, 768000), (1996800, 2438400), (1113600, 0)),
     "BALANCE": Profile((787200, 1017600), (2496000, 2880000), (1113600, 1132800)),
     "PERFORMANCE": Profile((787200, 1017600), (2496000, 3648000), (1113600, 1382400)),
     # 4089600 不在频点表，实机按上限取 4070400。
     "FAST": Profile((1113600, 1497600), (2745600, 4070400), (1113600, 1382400)),
 }
+LP_APPS = {
+    "POWERSAVE": Profile((691200, 768000), (2112000, 2112000), (883200, 0)),
+    "BALANCE": Profile((691200, 768000), (2496000, 2880000), (883200, 0)),
+    "PERFORMANCE": Profile((883200, 768000), (2496000, 3129600), (1113600, 1132800)),
+    "FAST": Profile((1228800, 1132800), (2899200, 3648000), (1228800, 1132800)),
+}
+EP_APPS = {
+    "POWERSAVE": Profile((691200, 768000), (2361600, 2438400), (883200, 1132800)),
+    "BALANCE": Profile((883200, 768000), (2496000, 3129600), (1113600, 1267200)),
+    "PERFORMANCE": Profile((1113600, 1132800), (2899200, 3648000), (1113600, 1382400)),
+    "FAST": Profile((1113600, 1382400), (2899200, 4070400), (1555200, 1977600)),
+}
+EP_GAMES = {
+    "POWERSAVE": Profile((537600, 768000), (2112000, 2668800), (1113600, 0)),
+    "BALANCE": Profile((787200, 1017600), (2496000, 3129600), (1113600, 1132800)),
+    "PERFORMANCE": Profile((883200, 1132800), (2745600, 3648000), (1113600, 1382400)),
+    "FAST": Profile((1228800, 1497600), (2899200, 4070400), (1113600, 1382400)),
+}
+PRESETS = {"HP": (HP_APPS, HP_GAMES), "LP": (LP_APPS, HP_GAMES), "EP": (EP_APPS, EP_GAMES)}
 CPU = "/sys/devices/system/cpu"
 MSM = "/sys/kernel/msm_performance/parameters"
 CHARGE = "/sys/devices/platform/soc/soc:mca_charge_interface"
@@ -91,8 +110,12 @@ def generate(config):
     base_values = len(cap_node["Values"])
     caps = {}
 
-    def profile(name, params, auto=False, boost=False):
-        hint = "HP_" + name
+    def profile(preset, name, params, auto=False, boost=False):
+        hint = f"{preset}_{name}"
+        low_power = preset == "LP"
+        # 这些场景没有明确的核心数量请求，交还平台控制。
+        manage_cores = not ((low_power and name == "POWERSAVE_ACTIVE")
+                            or (preset == "EP" and name.startswith("CAMERA_")))
         gaming = name.endswith("_GAME")
         # 均衡、极速游戏和安装采样均为 0，关闭预设并重启后恢复为 1。
         request(hint, f"{CPU}/cpufreq/boost", 0)
@@ -101,38 +124,48 @@ def generate(config):
         install = tuple(map(max, params.maximum, (2745600, 3398400)))
         for pair in (params.maximum, install):
             caps[cpu_vote(pair)] = pair
-        request("HP_INSTALL_" + name, f"{MSM}/cpu_max_freq", cpu_vote(install), 10000)
+        request(f"{preset}_INSTALL_{name}", f"{MSM}/cpu_max_freq", cpu_vote(install), 10000)
         for i, cluster in enumerate((0, 6)):
             policy = f"{CPU}/cpufreq/policy{cluster}"
             core_ctl = f"{CPU}/cpu{cluster}/core_ctl"
             # policy6 的平台下限为 883.2 MHz，直接写入 sysfs 时需保留这层约束。
             minimum = max(params.minimum[i], 883200) if cluster == 6 else params.minimum[i]
             request(hint, f"{policy}/scaling_min_freq", minimum)
-            request(hint, f"{core_ctl}/enable", int(auto and cluster == 6))
-            request(hint, f"{core_ctl}/min_cpus", (0 if auto else 2) if cluster else 6)
+            if manage_cores:
+                request(hint, f"{core_ctl}/enable", int(auto and cluster == 6))
+                request(hint, f"{core_ctl}/min_cpus", (0 if auto else 2) if cluster else 6)
             walt = f"{policy}/walt"
             hispeed = walt if cluster else f"{CPU}/cpu0/cpufreq/walt"
             request(hint, f"{hispeed}/hispeed_freq", params.hispeed[i])
-            request(hint, f"{walt}/up_rate_limit_us", 1000)
-            request(hint, f"{walt}/down_rate_limit_us", 1000 if gaming else 0)
+            request(hint, f"{walt}/up_rate_limit_us", 2000 if low_power and gaming else 1000)
+            request(hint, f"{walt}/down_rate_limit_us", 1000 if low_power or gaming else 0)
             for level in ("low", "high"):
                 request(hint, f"{walt}/adaptive_{level}_freq", 0)
-        request(hint, "/dev/cpuset/system-background/cpus", "0-4" if gaming else "0-5")
+        game_background = "0-3" if low_power else "0-4"
+        request(hint, "/dev/cpuset/system-background/cpus", game_background if gaming else "0-5")
         request(hint, "/dev/cpuset/foreground/cpus", "0-4" if gaming else "0-7")
         if params.minimum != FLOOR:
             request(hint, f"{CPU}/bus_dcvs/DDR/boost_freq", 2092000)
         if boost:
             request(hint, "/proc/sys/walt/sched_boost", 1)
 
-    for mode, app in APPS.items():
-        profile(mode + "_ACTIVE", app, boost=mode != "POWERSAVE")
-        auto = mode in ("POWERSAVE", "BALANCE")
-        idle = Profile(app.minimum if mode == "FAST" else FLOOR, app.maximum,
-                       (0, 0) if auto else (1113600, 1132800))
-        profile(mode + "_IDLE", idle, auto=auto, boost=mode == "FAST")
-        profile(mode + "_GAME", GAMES[mode])
-    profile("CAMERA_ACTIVE", Profile((2496000, 3398400), UNLIMITED, (1113600, 1382400)))
-    profile("CAMERA_IDLE", Profile((1996800, 2880000), UNLIMITED, (1113600, 1132800)))
+    for preset, (apps, games) in PRESETS.items():
+        for mode, app in apps.items():
+            boost = preset != "LP" and mode != "POWERSAVE"
+            profile(preset, mode + "_ACTIVE", app, boost=boost)
+            auto = mode == "POWERSAVE" or (mode == "BALANCE" and preset != "EP")
+            idle_speed = (0, 0)
+            if mode in ("PERFORMANCE", "FAST"):
+                idle_speed = (1113600, 1132800)
+                if preset == "LP":
+                    idle_speed = (883200 if mode == "PERFORMANCE" else 1113600, 1017600)
+            idle = Profile(app.minimum if mode == "FAST" else FLOOR, app.maximum, idle_speed)
+            profile(preset, mode + "_IDLE", idle, auto=auto, boost=boost and mode == "FAST")
+            profile(preset, mode + "_GAME", games[mode])
+        profile(preset, "CAMERA_ACTIVE",
+                Profile((2496000, 3398400), UNLIMITED, (1113600, 1382400)))
+        profile(preset, "CAMERA_IDLE",
+                Profile((1996800, 2880000), UNLIMITED, (1113600, 1132800)))
     # libperfmgr 选择首个有效值，启动提示优先，其次为放宽后的安装上限。
     maximum = cap_node["Values"]
     maximum[base_values:] = sorted(maximum[base_values:], key=caps.__getitem__, reverse=True)

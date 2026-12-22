@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 
-from pudding_powerhint import APPS, GAMES, generate
+from pudding_powerhint import PRESETS, generate
 
 
 class PowerHintTest(unittest.TestCase):
@@ -49,7 +49,7 @@ class PowerHintTest(unittest.TestCase):
         name = "sysKernelMsmPerformanceParametersCpuMaxFreq"
         values = self.nodes[name]["Values"]
         for label, mode in self.hints.items():
-            if not label.startswith("HP_INSTALL_"):
+            if "_INSTALL_" not in label:
                 continue
             if "_CAMERA_" not in label:
                 self.assertLess(values.index(self.hints["LAUNCH"][name]), values.index(mode[name]))
@@ -60,16 +60,20 @@ class PowerHintTest(unittest.TestCase):
                 self.assertGreaterEqual(int(raised.split(":")[1]), int(original.split(":")[1]))
 
     def test_all_transitions(self):
-        for mode in APPS.keys() | GAMES.keys():
-            for state in ("ACTIVE", "IDLE", "GAME"):
-                hint = self.hints[f"HP_{mode}_{state}"]
-                self.assertEqual("0", hint["SchedulingCpuBoost"])
-                self.assertGreaterEqual(int(hint["SchedulingMin6"]), 883200)
-                for core in (0, 6):
-                    cap = hint["sysKernelMsmPerformanceParametersCpuMaxFreq"].split()[core]
-                    self.assertLessEqual(int(hint[f"SchedulingMin{core}"]), int(cap.split(":")[1]))
-                self.assertIn(f"HP_INSTALL_{mode}_{state}", self.hints)
+        for preset, (apps, games) in PRESETS.items():
+            self.assertEqual(apps.keys(), games.keys())
+            for mode in apps:
+                self.check_mode(preset, mode)
 
+    def check_mode(self, preset, mode):
+        for state in ("ACTIVE", "IDLE", "GAME"):
+            hint = self.hints[f"{preset}_{mode}_{state}"]
+            self.assertEqual("0", hint["SchedulingCpuBoost"])
+            self.assertGreaterEqual(int(hint["SchedulingMin6"]), 883200)
+            for core in (0, 6):
+                cap = hint["sysKernelMsmPerformanceParametersCpuMaxFreq"].split()[core]
+                self.assertLessEqual(int(hint[f"SchedulingMin{core}"]), int(cap.split(":")[1]))
+            self.assertIn(f"{preset}_INSTALL_{mode}_{state}", self.hints)
     def test_charging_release(self):
         for name, enabled, released in [
             ("SchedulingChargeCurrent", "sched buck 100", "sched buck 0"),
@@ -82,8 +86,8 @@ class PowerHintTest(unittest.TestCase):
 
     def test_request_lifetime(self):
         for action in self.config["Actions"]:
-            if "Node" in action and action["PowerHint"].startswith(("HP_", "SCHED_")):
-                expected = 10000 if action["PowerHint"].startswith("HP_INSTALL_") else 0
+            if "Node" in action and action["PowerHint"].split("_")[0] in (*PRESETS, "SCHED"):
+                expected = 10000 if "_INSTALL_" in action["PowerHint"] else 0
                 if action["PowerHint"] == "SCHED_LAUNCH":
                     expected = 2000
                 self.assertEqual(expected, action["Duration"])
