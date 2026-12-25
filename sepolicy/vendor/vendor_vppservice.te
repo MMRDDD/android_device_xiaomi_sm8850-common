@@ -1,1 +1,4 @@
 hal_client_domain(vendor_vppservice, vendor_hal_dspmanager)
+
+# DSP 服务通过 Binder 返回已打开的 FastRPC 描述符。
+allow vendor_vppservice vendor_qdsp_device:chr_file { ioctl read };
