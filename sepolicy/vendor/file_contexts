@@ -81,6 +81,9 @@
 # GNSS
 /(odm|vendor/odm)/bin/hw/android\.hardware\.gnss-aidl-service-qti    u:object_r:vendor_hal_gnss_qti_exec:s0
 
+# Adreno 应用配置库在应用进程内加载此依赖。
+/vendor/lib64/vendor\.qti\.snapdragonServices-V2-ndk\.so    u:object_r:same_process_hal_file:s0
+
 # HypSys
 /vendor/bin/hw/xiaomi\.system\.hypsys\.common-service    u:object_r:hal_hypsys_vendor_exec:s0
 
