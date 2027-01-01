@@ -92,11 +92,9 @@ def generate(config):
     add(f"{CPU}/cpufreq/policy6/walt/hispeed_freq", "SchedulingHispeed6", 2438400)
     add("/dev/cpuset/foreground/cpus", "SchedulingForeground", "0-7")
 
-    # 先限制普通充电，再退出快充。清除时只撤销 sched 的请求，保留其他客户端限制。
-    add(f"{CHARGE}/ichg_limit", "SchedulingChargeCurrent", "sched buck 0")
-    add(f"{CHARGE}/charge_enable", "SchedulingQuickCharge", "sched quick 1")
-    request("SCHED_BYPASS", f"{CHARGE}/ichg_limit", "sched buck 100")
-    request("SCHED_BYPASS", f"{CHARGE}/charge_enable", "sched quick 0")
+    # 普通充电和快充各自合并投票，释放 sched 时保留其他客户端的停充请求。
+    add(f"{CHARGE}/charge_enable", "SchedulingChargeEnable", "sched all 1")
+    request("SCHED_BYPASS", f"{CHARGE}/charge_enable", "sched all 0")
 
     # 独立提示复用设备启动参数，服务按前台进程年龄覆盖持续时间。
     actions.extend([dict(action, PowerHint="SCHED_LAUNCH") for action in actions

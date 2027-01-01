@@ -74,15 +74,17 @@ class PowerHintTest(unittest.TestCase):
                 cap = hint["sysKernelMsmPerformanceParametersCpuMaxFreq"].split()[core]
                 self.assertLessEqual(int(hint[f"SchedulingMin{core}"]), int(cap.split(":")[1]))
             self.assertIn(f"{preset}_INSTALL_{mode}_{state}", self.hints)
+
     def test_charging_release(self):
-        for name, enabled, released in [
-            ("SchedulingChargeCurrent", "sched buck 100", "sched buck 0"),
-            ("SchedulingQuickCharge", "sched quick 0", "sched quick 1"),
-        ]:
-            self.assertEqual(enabled, self.hints["SCHED_BYPASS"][name])
-            node = self.nodes[name]
-            self.assertEqual(released, node["Values"][node["DefaultIndex"]])
-            self.assertTrue(node["ResetOnInit"])
+        bypass = self.hints["SCHED_BYPASS"]
+        self.assertEqual(1, len(bypass))
+        name, request = next(iter(bypass.items()))
+        node = self.nodes[name]
+        self.assertEqual("/sys/devices/platform/soc/soc:mca_charge_interface/charge_enable",
+                         node["Path"])
+        self.assertEqual("sched all 0", request)
+        self.assertEqual("sched all 1", node["Values"][node["DefaultIndex"]])
+        self.assertTrue(node["ResetOnInit"])
 
     def test_request_lifetime(self):
         for action in self.config["Actions"]:
